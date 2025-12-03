@@ -1,0 +1,67 @@
+
+public function resend_verification()
+{
+    $this->ensureSession();
+    $this->call->model('UsersModel');
+
+    $email = $_SESSION['pending_email'] ?? null;
+
+    if (!$email) {
+        $_SESSION['verify_error'] = 'No pending verification found. Please register again.';
+        redirect('/auth/register');
+        return;
+    }
+
+    $user = $this->UsersModel->get_user_by_email($email);
+
+    if (!$user) {
+        $_SESSION['verify_error'] = 'Account not found. Please register again.';
+        unset($_SESSION['pending_email']);
+        redirect('/auth/register');
+        return;
+    }
+
+    if ($user['is_verified'] == 1) {
+        $_SESSION['verify_success'] = 'Your account is already verified!';
+        unset($_SESSION['pending_email']);
+        redirect('/');
+        return;
+    }
+
+    // Generate new verification code
+    $verification_code = rand(100000, 999999);
+
+    // Update user's verification code
+    $this->UsersModel->db->table('users')
+        ->where('email', $email)
+        ->update(['verification_code' => $verification_code]);
+
+    // Send verification email
+    $this->call->library('email');
+
+    $email_instance = null;
+    if (isset($this->email) && is_object($this->email)) {
+        $email_instance = $this->email;
+    } else {
+        $LAVA =& lava_instance();
+        if (isset($LAVA->properties['email']) && is_object($LAVA->properties['email'])) {
+            $email_instance = $LAVA->properties['email'];
+        }
+    }
+
+    if ($email_instance) {
+        $email_instance->sender('rochelleuchi38@gmail.com', 'Blogflow');
+        if ($email_instance->recipient($email)) {
+            $email_instance->subject('Verify your Blogflow account - Resent');
+            $htmlContent = "<h2>Hello " . htmlspecialchars($user['username']) . ",</h2>";
+            $htmlContent .= "<p>Your new verification code is:</p>";
+            $htmlContent .= "<h3 style='color:#014421;'>{$verification_code}</h3>";
+            $htmlContent .= "<p>Please enter this code to verify your account.</p>";
+            $email_instance->email_content($htmlContent, 'html');
+            $email_instance->send();
+        }
+    }
+
+    $_SESSION['verify_notice'] = 'Verification code resent! Please check your email.';
+    redirect('/auth/verify');
+}
